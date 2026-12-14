@@ -1,0 +1,43 @@
+services:
+  db:
+    image: postgres:17-alpine
+    env_file: config.env
+    volumes:
+      - data:/var/lib/postgresql/data
+      - ./schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build: .
+    env_file: config.env
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  test:
+    profiles: [test]
+    build:
+      context: .
+      target: build
+    env_file: config.env
+    command: go test -v -count=1 ./...
+    depends_on:
+      db:
+        condition: service_healthy
+
+  k6:
+    profiles: [test]
+    image: grafana/k6:1.4.2
+    volumes:
+      - ./load.js:/load.js:ro
+    command: run --quiet /load.js
+    depends_on: [api]
+
+volumes:
+  data:
